@@ -8,8 +8,10 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"time"
 
@@ -45,10 +47,30 @@ func newStorageClient(cfg *config, logger *storagehelper.Logger) (*storageClient
 		return nil, err
 	}
 
-	if options.Username != "" && options.Password == "" {
+	if cfg.Password == nil && cfg.PasswordFile == "" && options.Username != "" && options.Password == "" {
 		// Compatibility with ccache's previous Redis backend: redis://PASSWORD@HOST
 		options.Password = options.Username
 		options.Username = ""
+	}
+
+	if cfg.Password != nil {
+		options.Password = *cfg.Password
+	}
+	if cfg.PasswordFile != "" {
+		username := options.Username
+		path := cfg.PasswordFile
+		options.CredentialsProviderContext = func(context.Context) (string, string, error) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return "", "", fmt.Errorf("could not read password file: %w", err)
+			}
+			password := string(data)
+			if strings.HasSuffix(password, "\n") {
+				password = strings.TrimSuffix(password, "\n")
+				password = strings.TrimSuffix(password, "\r")
+			}
+			return username, password, nil
+		}
 	}
 
 	// Ccache enforces request timeouts by closing its IPC connection, so do not

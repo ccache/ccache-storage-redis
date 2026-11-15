@@ -6,6 +6,8 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/ccache/ccache-go-storage-helper"
@@ -15,6 +17,8 @@ type config struct {
 	*storagehelper.Config
 	URL                *url.URL
 	ConnectionPoolSize int
+	Password           *string
+	PasswordFile       string
 }
 
 func parseConfig(logger *storagehelper.Logger) (*config, error) {
@@ -30,11 +34,16 @@ func parseConfig(logger *storagehelper.Logger) (*config, error) {
 	cfg := &config{Config: baseConfig, URL: parsedURL}
 	logger.Logf("URL: %s", cfg.URL)
 
+	var passwordEnv, passwordFile *string
 	for _, attribute := range cfg.Attributes {
 		key := attribute.Key
 		value := attribute.Value
 
 		switch key {
+		case "password-env":
+			passwordEnv = &value
+		case "password-file":
+			passwordFile = &value
 		case "connection-pool-size":
 			size, err := strconv.Atoi(value)
 			if err != nil {
@@ -47,6 +56,25 @@ func parseConfig(logger *storagehelper.Logger) (*config, error) {
 		default:
 			warning := fmt.Sprintf("warning: unknown attribute: %s", attribute.Key)
 			cfg.Diagnostics = append(cfg.Diagnostics, warning)
+		}
+	}
+
+	if passwordEnv != nil && passwordFile != nil {
+		cfg.Diagnostics = append(cfg.Diagnostics, "error: password-env and password-file cannot be combined")
+	} else if passwordEnv != nil {
+		value, ok := os.LookupEnv(*passwordEnv)
+		if *passwordEnv == "" || !ok {
+			cfg.Diagnostics = append(cfg.Diagnostics, "error: password-env variable is unset or its name is empty")
+		} else {
+			cfg.Password = &value
+		}
+	} else if passwordFile != nil {
+		if *passwordFile == "" {
+			cfg.Diagnostics = append(cfg.Diagnostics, "error: password-file cannot be empty")
+		} else if path, err := filepath.Abs(*passwordFile); err != nil {
+			cfg.Diagnostics = append(cfg.Diagnostics, fmt.Sprintf("error: failed to resolve password-file: %v", err))
+		} else {
+			cfg.PasswordFile = path
 		}
 	}
 

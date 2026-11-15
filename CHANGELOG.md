@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- New `password-env` and `password-file` attributes for reading passwords from
+  environment variables and files.
+
 ### Changed
 
 - Replace miniredis with Redis or Valkey server processes in tests to simplify

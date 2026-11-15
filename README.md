@@ -104,6 +104,25 @@ The helper supports the following custom attributes:
 
 - `@connection-pool-size`: Maximum number of connections. Defaults to
   [go-redis]'s default.
+- `@password-env`: Name of an environment variable containing the password.
+  Read once when the helper starts.
+- `@password-file`: File containing the password. Read when authenticating each
+  new connection, so passwords can be rotated without restarting the helper.
+  Existing authenticated connections remain usable. Cannot be combined with
+  `@password-env`. One trailing LF or CRLF is removed from the file contents.
+
+Both attributes override a password in the URL. With either attribute, a username
+in the URL is treated as a username instead of a legacy password-only URL.
+
+Examples:
+
+```bash
+# Password from an environment variable
+export CCACHE_REMOTE_STORAGE="redis://user@cache.example.com @password-env=CACHE_PASSWORD"
+
+# Password from a file, using the default Redis user
+export CCACHE_REMOTE_STORAGE="redis://cache.example.com @password-file=/path/to/password"
+```
 
 [go-redis]: https://github.com/redis/go-redis
 

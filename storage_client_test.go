@@ -7,6 +7,9 @@ import (
 	"context"
 	"io"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -233,4 +236,65 @@ func TestStorageClientAllowsConcurrentRequests(t *testing.T) {
 	ready.Wait()
 	close(start)
 	wg.Wait()
+}
+
+func TestStorageClientPasswordOverridesURL(t *testing.T) {
+	for _, rawURL := range []string{"redis://user:old@example.com", "redis://user@example.com", "redis://example.com"} {
+		for _, password := range []string{" secret:@ ", ""} {
+			t.Run(rawURL+password, func(t *testing.T) {
+				baseURL, _ := url.Parse(rawURL)
+				client, err := newStorageClient(&config{URL: baseURL, Password: &password}, storagehelper.NewLogger(""))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer client.client.Close()
+				options := client.client.Options()
+				if options.Username != baseURL.User.Username() || options.Password != password {
+					t.Fatalf("got credentials %q, %q", options.Username, options.Password)
+				}
+			})
+		}
+	}
+}
+
+func TestStorageClientPasswordFileIsReadPerConnection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "password")
+	baseURL, _ := url.Parse("redis://user:old@example.com")
+	client, err := newStorageClient(&config{URL: baseURL, PasswordFile: path}, storagehelper.NewLogger(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.client.Close()
+	provider := client.client.Options().CredentialsProviderContext
+	for _, tc := range []struct{ contents, want string }{
+		{" first \r\n", " first "}, {"second\n", "second"}, {"\n", ""},
+		{"nul\x00password", "nul\x00password"}, {"two\n\n", "two\n"}, {"bare\r", "bare\r"}, {"", ""},
+	} {
+		if err := os.WriteFile(path, []byte(tc.contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mtime := time.Unix(1, 0)
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		user, pass, err := provider(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if user != "user" || pass != tc.want {
+			t.Fatalf("got credentials %q, %q; want password %q", user, pass, tc.want)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := provider(context.Background()); err == nil || !strings.Contains(err.Error(), "password file") {
+		t.Fatalf("want password file error, got %v", err)
+	}
+	if err := os.WriteFile(path, []byte("recovered"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, pass, err := provider(context.Background()); err != nil || pass != "recovered" {
+		t.Fatalf("got password %q, error %v", pass, err)
+	}
 }
