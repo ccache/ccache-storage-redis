@@ -20,15 +20,43 @@ import (
 )
 
 const redisPoolTimeout = 24 * time.Hour
+const redisClusterLookupTimeout = 2 * time.Second
+
+type clusterLookupHook struct{}
+
+func (clusterLookupHook) DialHook(next redis.DialHook) redis.DialHook {
+	return next
+}
+
+func (clusterLookupHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		switch cmd.FullName() {
+		case "cluster slots", "command":
+			// Bound topology and routing metadata lookups, including dialing
+			// and authentication on a new connection.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, redisClusterLookupTimeout)
+			defer cancel()
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func (clusterLookupHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
 
 type storageClient struct {
-	client  *redis.Client
+	client  redis.UniversalClient
 	context context.Context
 	logger  *storagehelper.Logger
 }
 
 func newStorageClient(cfg *config, logger *storagehelper.Logger) (*storageClient, error) {
 	url := *cfg.URL
+	if cfg.Cluster && (url.Scheme != "redis" && url.Scheme != "rediss" || url.Hostname() == "") {
+		return nil, errors.New("cluster mode requires a redis or rediss URL with a seed hostname")
+	}
 	if url.Scheme == "redis+unix" {
 		if url.Hostname() != "" && url.Hostname() != "localhost" {
 			return nil, errors.New("invalid hostname for redis+unix URL")
@@ -45,6 +73,14 @@ func newStorageClient(cfg *config, logger *storagehelper.Logger) (*storageClient
 	options, err := redis.ParseURL(url.String())
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Cluster {
+		if !validClusterSeed(options.Addr) {
+			return nil, errors.New("invalid cluster seed address in URL")
+		}
+		if options.DB != 0 {
+			return nil, errors.New("Redis Cluster only supports database 0")
+		}
 	}
 
 	if cfg.Password == nil && cfg.PasswordFile == "" && options.Username != "" && options.Password == "" {
@@ -86,6 +122,10 @@ func newStorageClient(cfg *config, logger *storagehelper.Logger) (*storageClient
 	// go-redis seems to have no way to disable PoolTimeout, so make it longer
 	// than any ccache operation.
 	options.PoolTimeout = redisPoolTimeout
+	if cfg.Cluster && options.TLSConfig != nil {
+		// Let tls.Dialer use the address of each node as its server name.
+		options.TLSConfig.ServerName = ""
+	}
 	options.Dialer = redisDialer(options.TLSConfig)
 	options.ConnMaxIdleTime = 90 * time.Second
 
@@ -93,7 +133,28 @@ func newStorageClient(cfg *config, logger *storagehelper.Logger) (*storageClient
 		options.PoolSize = cfg.ConnectionPoolSize
 	}
 
-	client := redis.NewClient(options)
+	var client redis.UniversalClient
+	if cfg.Cluster {
+		client = redis.NewClusterClient(&redis.ClusterOptions{
+			Addrs:        append([]string{options.Addr}, cfg.ClusterSeeds...),
+			PoolSize:     options.PoolSize,
+			ReadTimeout:  -1,
+			WriteTimeout: -1,
+			NewClient: func(node *redis.Options) *redis.Client {
+				// Keep the URL and helper settings when opening a node connection.
+				nodeOptions := *options
+				nodeOptions.Addr = node.Addr
+				nodeOptions.NodeAddress = node.NodeAddress
+				nodeOptions.PoolSize = node.PoolSize
+				nodeOptions.ContextTimeoutEnabled = true
+				nodeClient := redis.NewClient(&nodeOptions)
+				nodeClient.AddHook(clusterLookupHook{})
+				return nodeClient
+			},
+		})
+	} else {
+		client = redis.NewClient(options)
+	}
 
 	sc := &storageClient{
 		client:  client,

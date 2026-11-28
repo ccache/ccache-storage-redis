@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ccache/ccache-go-storage-helper"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestNewStorageClientURL(t *testing.T) {
@@ -109,7 +110,7 @@ func TestNewStorageClientURL(t *testing.T) {
 			}
 			defer client.client.Close()
 
-			options := client.client.Options()
+			options := client.client.(*redis.Client).Options()
 			if options.Network != tt.wantNetwork {
 				t.Errorf("Network = %q, want %q", options.Network, tt.wantNetwork)
 			}
@@ -168,7 +169,7 @@ func TestNewStorageClientDisablesRedisTimeouts(t *testing.T) {
 	}
 	defer client.client.Close()
 
-	options := client.client.Options()
+	options := client.client.(*redis.Client).Options()
 	if options.DialTimeout != -1 {
 		t.Errorf("DialTimeout = %v, want -1", options.DialTimeout)
 	}
@@ -248,7 +249,7 @@ func TestStorageClientPasswordOverridesURL(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer client.client.Close()
-				options := client.client.Options()
+				options := client.client.(*redis.Client).Options()
 				if options.Username != baseURL.User.Username() || options.Password != password {
 					t.Fatalf("got credentials %q, %q", options.Username, options.Password)
 				}
@@ -265,7 +266,7 @@ func TestStorageClientPasswordFileIsReadPerConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.client.Close()
-	provider := client.client.Options().CredentialsProviderContext
+	provider := client.client.(*redis.Client).Options().CredentialsProviderContext
 	for _, tc := range []struct{ contents, want string }{
 		{" first \r\n", " first "}, {"second\n", "second"}, {"\n", ""},
 		{"nul\x00password", "nul\x00password"}, {"two\n\n", "two\n"}, {"bare\r", "bare\r"}, {"", ""},

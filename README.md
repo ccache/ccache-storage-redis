@@ -107,8 +107,8 @@ export CCACHE_REMOTE_STORAGE="redis://cache.example.com"
 
 The helper supports the following custom attributes:
 
-- `@connection-pool-size`: Maximum number of connections. Defaults to
-  [go-redis]'s default.
+- `@connection-pool-size`: Connection pool size. In cluster mode this applies
+  per node. Defaults to [go-redis]'s default.
 - `@password-env`: Name of an environment variable containing the password.
   Read once when the helper starts.
 - `@password-file`: File containing the password. Read when authenticating each
@@ -130,6 +130,27 @@ export CCACHE_REMOTE_STORAGE="redis://cache.example.com @password-file=/path/to/
 ```
 
 [go-redis]: https://github.com/redis/go-redis
+
+### Redis Cluster
+
+Add `@cluster` to enable cluster routing. The URL supplies the first seed
+address and selects TCP (`redis://`) or TLS (`rediss://`). Add one
+`@cluster-seed=host:port` attribute for each additional seed. Use brackets
+around IPv6 addresses.
+
+```ini
+remote_storage = redis://cache.example.com:6379 @cluster
+```
+
+```ini
+remote_storage = rediss://ccache@cache-1.example.com:6379 @cluster @cluster-seed=cache-2.example.com:6379 @cluster-seed=cache-3.example.com:6379 @password-file=/run/secrets/redis-password
+```
+
+The main URL supplies the username for the entire cluster. The helper uses that
+username and the configured password for every node, including those it
+discovers through the seed addresses. Make sure the helper can reach the
+addresses advertised by the cluster and, if you use TLS, that those addresses
+match the node certificates. Redis Cluster supports only database 0.
 
 ## Optional debug logging
 
@@ -155,7 +176,8 @@ Contributions are welcome! Please submit pull requests or open issues on GitHub.
 
 Run `go test ./...` or `make test` to run the full test suite. Install
 `redis-server` or `valkey-server` in `PATH`, or set `REDIS_SERVER` to the server
-executable. Tests start and stop their own servers using Unix sockets with
-persistence disabled. Tests that require a server are skipped on Windows.
+executable. Tests start and stop their own servers with persistence disabled.
+Standalone tests use Unix sockets and cluster tests use loopback TCP. Tests
+that require a server are skipped on Windows.
 
 Use `go test -short ./...` to skip tests that require a server.
