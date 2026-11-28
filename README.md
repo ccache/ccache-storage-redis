@@ -32,9 +32,14 @@ programs]. Install it as:
 
 ### URL formats
 
-- Unencrypted: `redis://[[USERNAME:]PASSWORD@]HOST[:PORT][/DBNUMBER]`
-- TLS/SSL-encrypted: `rediss://[[USERNAME:]PASSWORD@]HOST[:PORT][/DBNUMBER]`
-- Unix domain socket: `redis+unix:SOCKET_PATH[?db=DBNUMBER]` or `redis+unix://[[USERNAME:]PASSWORD@localhost]SOCKET_PATH[?db=DBNUMBER]`
+| Transport          | Without a password attribute                                             | With `@password-env` or `@password-file`                      |
+|--------------------|--------------------------------------------------------------------------|---------------------------------------------------------------|
+| Unencrypted        | `redis://[[USERNAME:]PASSWORD@]HOST[:PORT][/DBNUMBER]`                   | `redis://[USERNAME@]HOST[:PORT][/DBNUMBER]`                   |
+| TLS/SSL-encrypted  | `rediss://[[USERNAME:]PASSWORD@]HOST[:PORT][/DBNUMBER]`                  | `rediss://[USERNAME@]HOST[:PORT][/DBNUMBER]`                  |
+| Unix domain socket | `redis+unix://[[USERNAME:]PASSWORD@]localhost/SOCKET_PATH[?db=DBNUMBER]` | `redis+unix://[USERNAME@]localhost/SOCKET_PATH[?db=DBNUMBER]` |
+
+For a Unix domain socket with the default Redis user, you can also use
+`redis+unix:SOCKET_PATH[?db=DBNUMBER]`, with an optional password attribute.
 
 ### Using a prebuilt binary
 
