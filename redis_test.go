@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,14 @@ import (
 )
 
 func newTestRedisServer(t *testing.T) *redis.Client {
+	t.Helper()
+	client, _ := startTestRedis(t, "", 0)
+	return client
+}
+
+// A nonzero port starts a cluster node. A TCP bind collision is reported to the
+// caller so it can try a different port.
+func startTestRedis(t *testing.T, password string, port int) (*redis.Client, bool) {
 	t.Helper()
 
 	if runtime.GOOS == "windows" {
@@ -44,22 +54,23 @@ func newTestRedisServer(t *testing.T) *redis.Client {
 		t.Fatalf("create Redis temporary directory: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	address := filepath.Join(dir, "redis.sock")
+	socket := filepath.Join(dir, "redis.sock")
+	args := []string{"--port", strconv.Itoa(port), "--unixsocket", socket, "--unixsocketperm", "700"}
+	if port != 0 {
+		args = append(args, "--bind", "127.0.0.1", "--cluster-enabled", "yes",
+			"--cluster-config-file", "nodes.conf", "--requirepass", password)
+	}
 	log, err := os.Create(filepath.Join(dir, "redis.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = log.Close() })
-	cmd := exec.Command(
-		executable,
-		"--port", "0",
-		"--unixsocket", address,
-		"--unixsocketperm", "700",
+	cmd := exec.Command(executable, append(args,
 		"--save", "",
 		"--appendonly", "no",
 		"--dir", dir,
 		"--daemonize", "no",
-	)
+	)...)
 	cmd.Stdout = log
 	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {
@@ -68,13 +79,9 @@ func newTestRedisServer(t *testing.T) *redis.Client {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	client := redis.NewClient(&redis.Options{
-		Network:               "unix",
-		Addr:                  address,
-		MaxRetries:            -1,
-		DialTimeout:           100 * time.Millisecond,
-		ReadTimeout:           100 * time.Millisecond,
-		WriteTimeout:          100 * time.Millisecond,
-		ContextTimeoutEnabled: true,
+		Network: "unix", Addr: socket, Password: password, MaxRetries: -1,
+		DialTimeout: 100 * time.Millisecond, ReadTimeout: 100 * time.Millisecond,
+		WriteTimeout: 100 * time.Millisecond, ContextTimeoutEnabled: true,
 	})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -101,11 +108,17 @@ func newTestRedisServer(t *testing.T) *redis.Client {
 		case err := <-done:
 			// Keep the exit result available to cleanup.
 			done <- err
+			if port != 0 {
+				data, _ := os.ReadFile(log.Name())
+				if strings.Contains(strings.ToLower(string(data)), "address already in use") {
+					return nil, false
+				}
+			}
 			fail("Redis server exited during startup: %v", err)
 		default:
 		}
 		if err := client.Ping(ctx).Err(); err == nil {
-			return client
+			return client, true
 		}
 		select {
 		case <-ctx.Done():

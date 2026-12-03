@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - New `password-env` and `password-file` attributes for reading passwords from
   environment variables and files.
+- Redis Cluster support via `@cluster=true`, with repeatable `@cluster-seed`
+  attributes for additional discovery endpoints.
 
 ### Changed
 
