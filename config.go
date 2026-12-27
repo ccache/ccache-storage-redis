@@ -5,10 +5,12 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/ccache/ccache-go-storage-helper"
 )
@@ -19,6 +21,8 @@ type config struct {
 	ConnectionPoolSize int
 	Password           *string
 	PasswordFile       string
+	Cluster            bool
+	ClusterSeeds       []string
 }
 
 func parseConfig(logger *storagehelper.Logger) (*config, error) {
@@ -40,6 +44,20 @@ func parseConfig(logger *storagehelper.Logger) (*config, error) {
 		value := attribute.Value
 
 		switch key {
+		case "cluster":
+			switch value {
+			case "true":
+				cfg.Cluster = true
+			case "false":
+				cfg.Cluster = false
+			default:
+				return nil, fmt.Errorf("cluster must be true or false")
+			}
+		case "cluster-seed":
+			if !validClusterSeed(value) {
+				return nil, fmt.Errorf("invalid cluster-seed: expected host:port")
+			}
+			cfg.ClusterSeeds = append(cfg.ClusterSeeds, value)
 		case "password-env":
 			passwordEnv = &value
 		case "password-file":
@@ -57,6 +75,10 @@ func parseConfig(logger *storagehelper.Logger) (*config, error) {
 			warning := fmt.Sprintf("warning: unknown attribute: %s", attribute.Key)
 			cfg.Diagnostics = append(cfg.Diagnostics, warning)
 		}
+	}
+
+	if len(cfg.ClusterSeeds) > 0 && !cfg.Cluster {
+		return nil, fmt.Errorf("cluster-seed requires cluster=true")
 	}
 
 	if passwordEnv != nil && passwordFile != nil {
@@ -83,4 +105,11 @@ func parseConfig(logger *storagehelper.Logger) (*config, error) {
 	}
 
 	return cfg, nil
+}
+
+func validClusterSeed(address string) bool {
+	host, port, err := net.SplitHostPort(address)
+	portNumber, portErr := strconv.ParseUint(port, 10, 16)
+	return err == nil && portErr == nil && portNumber > 0 && host != "" &&
+		!strings.ContainsAny(host, ",@/\\?# \t\r\n")
 }
