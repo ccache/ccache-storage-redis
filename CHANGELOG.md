@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Replace miniredis with Redis or Valkey server processes in tests to simplify
   packaging for Linux distributions.
 
+### Security
+
+- Rebuild binary releases with Go 1.27.5.
+
 ## [0.2.1] - 2026-10-27
 
 [0.2.1]: https://github.com/ccache/ccache-storage-http-go/releases/tag/v0.2.1
